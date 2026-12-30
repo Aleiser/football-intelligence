@@ -8,16 +8,25 @@ from urllib.parse import unquote
 import requests
 import streamlit as st
 
-from app.analytics import predict, predict_from_last_five, team_last_n
+from app.analytics import (
+    predict,
+    predict_from_last_five,
+    rank_betting_lines,
+    team_last_n,
+)
 from app.espn import ESPNClient, ESPNError
 from app.fotmob import FotMobClient, FotMobError
 from app.normalization import extract_fixtures, extract_last_five, extract_match_statistics, extract_xg
 from app.storage import count_matches, get_match, list_matches, save_match
 
 API = os.getenv("FOOTBALL_API_URL", "").rstrip("/")
-st.set_page_config(page_title="Football Intelligence", page_icon="⚽", layout="wide")
-st.title("⚽ Football Intelligence")
-st.caption("Evidence-led match research · source-provided statistics · probability baselines")
+st.set_page_config(
+    page_title="Football Intelligence",
+    page_icon=":material/sports_soccer:",
+    layout="wide",
+)
+st.title("Football Intelligence")
+st.caption("Evidence-led fixture research · recent form · Poisson probability baselines")
 
 @st.cache_resource
 def get_provider():
@@ -75,9 +84,14 @@ except requests.RequestException as exc:
     st.error(f"API unavailable at {API}. Start the FastAPI server. Details: {exc}")
 
 st.header("Fixtures")
-with st.form("fixture_search"):
-    selected = st.date_input("Date", value=dt.date.today())
-    load = st.form_submit_button("Load fixtures", type="primary")
+with st.container(border=True):
+    with st.form("fixture_search"):
+        selected = st.date_input("Fixture date", value=dt.date.today())
+        load = st.form_submit_button(
+            "Load fixtures",
+            type="primary",
+            icon=":material/search:",
+        )
 if load:
     try:
         payload = api("GET", "/fixtures", params={"date": selected.strftime("%Y%m%d")})
@@ -97,8 +111,13 @@ if fixtures:
     else:
         selected_index = st.selectbox("Match", range(len(labels)), format_func=lambda i: labels[i])
         fixture = filtered[selected_index]
-        st.write(f"Score: {fixture.get('home_score') if fixture.get('home_score') is not None else '—'} – {fixture.get('away_score') if fixture.get('away_score') is not None else '—'}")
-        if st.button("Fetch match details"):
+        with st.container(border=True):
+            st.subheader(f"{fixture.get('home_team') or '?'} vs {fixture.get('away_team') or '?'}")
+            score = f"{fixture.get('home_score') if fixture.get('home_score') is not None else '—'} – {fixture.get('away_score') if fixture.get('away_score') is not None else '—'}"
+            status = "Full time" if fixture.get("finished") else "Upcoming"
+            st.caption(f"{fixture.get('league') or 'Unknown league'} · {fixture.get('status') or 'Status unavailable'}")
+            st.metric("Score", score, status)
+        if st.button("Fetch match details", icon=":material/query_stats:"):
             try:
                 st.session_state.match_detail = api("GET", f"/match/{fixture['match_id']}")
                 st.session_state.match_detail_id = fixture["match_id"]
@@ -173,6 +192,115 @@ if fixtures:
                     j.metric("Away xGA", f"{home_xg:.2f}")
                     st.caption(f"Model: {model_label}. Expected goals are recalculated from last-five team form.")
                     st.caption(f"{xg_label}. xGA is the opponent's projected attacking rate.")
+
+                    st.subheader("Model-supported lines")
+                    st.caption("Compare model probabilities with fair odds. This is a research tool, not a guarantee or personalized betting advice.")
+                    lines = rank_betting_lines(result, home_team, away_team)
+
+                    with st.expander("Enter bookmaker decimal odds"):
+                        odds_col1, odds_col2, odds_col3 = st.columns(3)
+                        home_odds = odds_col1.number_input(
+                            f"{home_team} win odds",
+                            min_value=1.01,
+                            max_value=1000.0,
+                            value=1.01,
+                            step=0.01,
+                        )
+                        draw_odds = odds_col2.number_input(
+                            "Draw odds",
+                            min_value=1.01,
+                            max_value=1000.0,
+                            value=1.01,
+                            step=0.01,
+                        )
+                        away_odds = odds_col3.number_input(
+                            f"{away_team} win odds",
+                            min_value=1.01,
+                            max_value=1000.0,
+                            value=1.01,
+                            step=0.01,
+                        )
+                        odds_col4, odds_col5, odds_col6 = st.columns(3)
+                        over25_odds = odds_col4.number_input(
+                            "Over 2.5 odds",
+                            min_value=1.01,
+                            max_value=1000.0,
+                            value=1.01,
+                            step=0.01,
+                        )
+                        under25_odds = odds_col5.number_input(
+                            "Under 2.5 odds",
+                            min_value=1.01,
+                            max_value=1000.0,
+                            value=1.01,
+                            step=0.01,
+                        )
+                        btts_yes_odds = odds_col6.number_input(
+                            "BTTS - Yes odds",
+                            min_value=1.01,
+                            max_value=1000.0,
+                            value=1.01,
+                            step=0.01,
+                        )
+
+                    bookmaker_odds = {
+                        f"{home_team} win": home_odds,
+                        "Draw": draw_odds,
+                        f"{away_team} win": away_odds,
+                        "Over 2.5 goals": over25_odds,
+                        "Under 2.5 goals": under25_odds,
+                        "BTTS - Yes": btts_yes_odds,
+                    }
+
+                    priced_lines = []
+                    for line in lines:
+                        priced = dict(line)
+                        offered_odds = bookmaker_odds.get(line["Market"])
+                        if offered_odds and offered_odds > 1.01:
+                            priced["Bookmaker decimal odds"] = offered_odds
+                            priced["Model edge"] = (
+                                line["Model probability"] * offered_odds - 1
+                            )
+                        else:
+                            priced["Bookmaker decimal odds"] = None
+                            priced["Model edge"] = None
+                        priced_lines.append(priced)
+
+                    use_model_edge = any(
+                        line["Model edge"] is not None for line in priced_lines
+                    )
+                    if use_model_edge:
+                        priced_lines.sort(
+                            key=lambda line: (
+                                line["Model edge"] if line["Model edge"] is not None
+                                else float("-inf")
+                            ),
+                            reverse=True,
+                        )
+
+                    st.dataframe(
+                        priced_lines[:8],
+                        hide_index=True,
+                        alt=f"Model-supported market lines for {home_team} versus {away_team}",
+                        column_config={
+                            "Model probability": st.column_config.NumberColumn(
+                                "Model probability",
+                                format="0.0%",
+                            ),
+                            "Fair decimal odds": st.column_config.NumberColumn(
+                                "Fair decimal odds",
+                                format="0.00",
+                            ),
+                            "Bookmaker decimal odds": st.column_config.NumberColumn(
+                                "Bookmaker decimal odds",
+                                format="0.00",
+                            ),
+                            "Model edge": st.column_config.NumberColumn(
+                                "Model edge",
+                                format="0.0%",
+                            ),
+                        },
+                    )
 
                     if home_games:
                         st.markdown(f"**{home_team} — last {len(home_games)}**")

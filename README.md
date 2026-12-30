@@ -11,6 +11,7 @@ A local football research dashboard built with FastAPI, Streamlit, Polars, and S
 - Poisson scoreline, 1X2, over 2.5, and BTTS probabilities.
 - Future-fixture predictions from each team's ESPN last-five match history, with source-xG blending when saved match data provides it.
 - Future-fixture prediction cards show home/away xG and xGA; ESPN goals-only mode labels these values as projected goals and does not present them as source xG.
+- A model-supported market table compares Poisson probabilities with fair decimal odds and optionally entered bookmaker odds. It is informational only and is not betting advice or a guarantee.
 - A provider protocol seam in `app/providers.py` for adding a permitted data source.
 - Bounded retries for transient FotMob responses and short in-memory response caching. Access denials are surfaced without retries or circumvention.
 

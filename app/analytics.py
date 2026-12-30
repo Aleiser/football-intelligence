@@ -78,10 +78,46 @@ def predict(home_xg: float, away_xg: float, max_goals: int = 8) -> dict:
     away = sum(p for h, a, p in scores if h < a)
     over25 = sum(p for h, a, p in scores if h + a >= 3)
     btts = sum(p for h, a, p in scores if h > 0 and a > 0)
+    over15 = sum(p for h, a, p in scores if h + a >= 2)
+    over35 = sum(p for h, a, p in scores if h + a >= 4)
     best = max(scores, key=lambda x: x[2])
     return {
         "expected_home_goals": round(lh, 2), "expected_away_goals": round(la, 2),
         "most_likely_score": f"{best[0]}-{best[1]}",
         "home_win": round(home, 4), "draw": round(draw, 4), "away_win": round(away, 4),
-        "over_2_5": round(over25, 4), "btts": round(btts, 4),
+        "over_1_5": round(over15, 4), "under_1_5": round(1 - over15, 4),
+        "over_2_5": round(over25, 4), "under_2_5": round(1 - over25, 4),
+        "over_3_5": round(over35, 4), "under_3_5": round(1 - over35, 4),
+        "btts": round(btts, 4), "btts_no": round(1 - btts, 4),
     }
+
+
+def fair_decimal_odds(probability: float) -> float:
+    probability = max(min(float(probability), 0.9999), 0.0001)
+    return round(1 / probability, 2)
+
+
+def rank_betting_lines(result: dict, home_team: str, away_team: str) -> list[dict]:
+    """Rank model markets for comparison; no bookmaker prices are assumed."""
+    markets = [
+        (f"{home_team} win", result["home_win"]),
+        ("Draw", result["draw"]),
+        (f"{away_team} win", result["away_win"]),
+        ("Over 1.5 goals", result["over_1_5"]),
+        ("Under 1.5 goals", result["under_1_5"]),
+        ("Over 2.5 goals", result["over_2_5"]),
+        ("Under 2.5 goals", result["under_2_5"]),
+        ("Over 3.5 goals", result["over_3_5"]),
+        ("Under 3.5 goals", result["under_3_5"]),
+        ("BTTS - Yes", result["btts"]),
+        ("BTTS - No", result["btts_no"]),
+    ]
+    ranked = [
+        {
+            "Market": name,
+            "Model probability": probability,
+            "Fair decimal odds": fair_decimal_odds(probability),
+        }
+        for name, probability in markets
+    ]
+    return sorted(ranked, key=lambda row: row["Model probability"], reverse=True)

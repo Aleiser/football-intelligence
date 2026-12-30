@@ -44,8 +44,9 @@ def fixtures(date: str = Query(..., pattern=r"^\d{8}$", description="YYYYMMDD"))
         raw = client.fixtures(date, timezone="America/Denver")
         upstream_date = raw.get("date") if isinstance(raw, dict) else None
         if upstream_date and str(upstream_date) != date:
-            raise FotMobError(f"FotMob returned fixtures for {upstream_date}, requested {date}.")
-        return {"date": date, "matches": extract_fixtures(raw), "source": "fotmob"}
+            mismatch = f"The fixture provider returned fixtures for {upstream_date}, requested {date}."
+            raise FotMobError(mismatch) if provider_name == "fotmob" else ESPNError(mismatch)
+        return {"date": date, "matches": extract_fixtures(raw), "source": provider_name}
     except (FotMobError, ESPNError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 

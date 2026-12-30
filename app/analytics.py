@@ -1,0 +1,61 @@
+"""Baseline team form and Poisson predictions."""
+from __future__ import annotations
+import math
+import polars as pl
+
+MATCH_SCHEMA = {
+    "date": pl.Utf8, "home_team": pl.Utf8, "away_team": pl.Utf8,
+    "home_goals": pl.Float64, "away_goals": pl.Float64,
+    "home_xg": pl.Float64, "away_xg": pl.Float64,
+}
+
+def team_last_n(matches: list[dict], team: str, n: int = 5) -> dict:
+    matches = [m for m in matches if "friendly" not in str(m.get("league") or "").casefold()]
+    if not matches:
+        return {"team": team, "matches": 0, "avg_xg": None, "avg_xga": None,
+                "avg_goals": None, "avg_conceded": None, "btts_rate": None,
+                "over_2_5_rate": None}
+    # Database rows include identifiers and metadata; analytics needs only these columns.
+    df = pl.DataFrame([{key: row.get(key) for key in MATCH_SCHEMA} for row in matches], schema=MATCH_SCHEMA)
+    home = df.filter(pl.col("home_team") == team).select(
+        pl.col("date"), pl.col("home_xg").alias("xg"),
+        pl.col("away_xg").alias("xga"), pl.col("home_goals").alias("goals"),
+        pl.col("away_goals").alias("conceded"))
+    away = df.filter(pl.col("away_team") == team).select(
+        pl.col("date"), pl.col("away_xg").alias("xg"),
+        pl.col("home_xg").alias("xga"), pl.col("away_goals").alias("goals"),
+        pl.col("home_goals").alias("conceded"))
+    combined = pl.concat([home, away]).sort("date", descending=True).head(n)
+    if combined.height == 0:
+        return {"team": team, "matches": 0, "avg_xg": None, "avg_xga": None,
+                "avg_goals": None, "avg_conceded": None, "btts_rate": None,
+                "over_2_5_rate": None}
+    btts = ((pl.col("goals") > 0) & (pl.col("conceded") > 0)).mean()
+    over = ((pl.col("goals") + pl.col("conceded")) > 2).mean()
+    return {
+        "team": team, "matches": combined.height,
+        "avg_xg": combined["xg"].mean(), "avg_xga": combined["xga"].mean(),
+        "avg_goals": combined["goals"].mean(), "avg_conceded": combined["conceded"].mean(),
+        "btts_rate": combined.select(btts).item(), "over_2_5_rate": combined.select(over).item()
+    }
+
+def _poisson(lam: float, k: int) -> float:
+    return math.exp(-lam) * (lam ** k) / math.factorial(k)
+
+def predict(home_xg: float, away_xg: float, max_goals: int = 8) -> dict:
+    # Clamp only to keep the numerical baseline stable.
+    lh, la = max(0.05, min(float(home_xg), 5.0)), max(0.05, min(float(away_xg), 5.0))
+    scores = [(h, a, _poisson(lh, h) * _poisson(la, a))
+              for h in range(max_goals + 1) for a in range(max_goals + 1)]
+    home = sum(p for h, a, p in scores if h > a)
+    draw = sum(p for h, a, p in scores if h == a)
+    away = sum(p for h, a, p in scores if h < a)
+    over25 = sum(p for h, a, p in scores if h + a >= 3)
+    btts = sum(p for h, a, p in scores if h > 0 and a > 0)
+    best = max(scores, key=lambda x: x[2])
+    return {
+        "expected_home_goals": round(lh, 2), "expected_away_goals": round(la, 2),
+        "most_likely_score": f"{best[0]}-{best[1]}",
+        "home_win": round(home, 4), "draw": round(draw, 4), "away_win": round(away, 4),
+        "over_2_5": round(over25, 4), "btts": round(btts, 4),
+    }

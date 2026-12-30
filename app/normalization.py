@@ -56,15 +56,23 @@ def extract_fixtures(payload: dict) -> list[dict]:
         score = status.get("score", {})
         if not isinstance(score, dict):
             score = {}
+        home_team = home.get("name") or m.get("home_team") or m.get("homeTeam")
+        away_team = away.get("name") or m.get("away_team") or m.get("awayTeam")
+        home_score = score.get("home", home.get("score"))
+        away_score = score.get("away", away.get("score"))
+        if home_score is None:
+            home_score = m.get("home_score")
+        if away_score is None:
+            away_score = m.get("away_score")
         rows.append({
-            "match_id": m.get("id") or m.get("matchId"),
+            "match_id": m.get("id") or m.get("matchId") or m.get("match_id"),
             "league": _dig(m, ("tournament", "name")) or group_league or _dig(m, ("league", "name")),
-            "home_team": home.get("name") or m.get("homeTeam"),
-            "away_team": away.get("name") or m.get("awayTeam"),
-            "status": reason.get("short") or status.get("utcTime") or m.get("time"),
-            "finished": status.get("finished", m.get("statusId") == 6),
-            "home_score": score.get("home", home.get("score")),
-            "away_score": score.get("away", away.get("score")),
+            "home_team": home_team,
+            "away_team": away_team,
+            "status": reason.get("short") or status.get("utcTime") or m.get("status") or m.get("time"),
+            "finished": status.get("finished", m.get("finished", m.get("statusId") == 6)),
+            "home_score": home_score,
+            "away_score": away_score,
         })
     return rows
 

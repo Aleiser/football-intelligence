@@ -1,6 +1,8 @@
 from datetime import date as date_type
 from pydantic import BaseModel, ConfigDict, Field
 from fastapi import FastAPI, HTTPException, Query
+import os
+from app.espn import ESPNClient, ESPNError
 from app.fotmob import FotMobClient, FotMobError
 from app.providers import MatchDataProvider
 from app.normalization import extract_fixtures, extract_match_statistics, extract_xg
@@ -8,7 +10,8 @@ from app.analytics import predict
 from app.storage import count_matches, get_match, list_matches, save_match
 
 app = FastAPI(title="Football Intelligence API", version="1.0.0", description="Fixture discovery, match storage, team form, and baseline goal models.")
-client: MatchDataProvider = FotMobClient()
+provider_name = os.getenv("MATCH_PROVIDER", "espn").strip().lower()
+client: MatchDataProvider = FotMobClient() if provider_name == "fotmob" else ESPNClient()
 
 class MatchInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
@@ -43,7 +46,7 @@ def fixtures(date: str = Query(..., pattern=r"^\d{8}$", description="YYYYMMDD"))
         if upstream_date and str(upstream_date) != date:
             raise FotMobError(f"FotMob returned fixtures for {upstream_date}, requested {date}.")
         return {"date": date, "matches": extract_fixtures(raw), "source": "fotmob"}
-    except FotMobError as exc:
+    except (FotMobError, ESPNError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
 @app.get("/match/{match_id}")
@@ -53,7 +56,7 @@ def match(match_id: int):
         stored = get_match(str(match_id))
         return {"match_id": match_id, "xg": extract_xg(raw),
                 "statistics": extract_match_statistics(raw), "stored": stored}
-    except FotMobError as exc:
+    except (FotMobError, ESPNError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
 @app.get("/predict")

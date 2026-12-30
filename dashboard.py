@@ -9,6 +9,7 @@ import requests
 import streamlit as st
 
 from app.analytics import predict, team_last_n
+from app.espn import ESPNClient, ESPNError
 from app.fotmob import FotMobClient, FotMobError
 from app.normalization import extract_fixtures, extract_match_statistics, extract_xg
 from app.storage import count_matches, get_match, list_matches, save_match
@@ -19,8 +20,9 @@ st.title("⚽ Football Intelligence")
 st.caption("Evidence-led match research · source-provided statistics · probability baselines")
 
 @st.cache_resource
-def get_provider() -> FotMobClient:
-    return FotMobClient()
+def get_provider():
+    provider_name = os.getenv("MATCH_PROVIDER", "espn").strip().lower()
+    return FotMobClient() if provider_name == "fotmob" else ESPNClient()
 
 def api(method: str, path: str, **kwargs):
     if not API:
@@ -30,7 +32,8 @@ def api(method: str, path: str, **kwargs):
             if method == "GET" and path == "/fixtures":
                 date = kwargs["params"]["date"]
                 raw = get_provider().fixtures(date, timezone="America/Denver")
-                return {"date": date, "matches": extract_fixtures(raw), "source": "fotmob"}
+                source = "fotmob" if os.getenv("MATCH_PROVIDER", "espn").strip().lower() == "fotmob" else "espn"
+                return {"date": date, "matches": extract_fixtures(raw), "source": source}
             if method == "GET" and path.startswith("/match/"):
                 match_id = int(path.rsplit("/", 1)[1])
                 raw = get_provider().match_details(match_id)
@@ -56,7 +59,7 @@ def api(method: str, path: str, **kwargs):
                 team = unquote(path.split("/")[2])
                 n = kwargs["params"].get("n", 5)
                 return team_last_n(list_matches(1000), team, n)
-        except FotMobError as exc:
+        except (FotMobError, ESPNError) as exc:
             raise requests.RequestException(str(exc)) from exc
         raise requests.RequestException(f"Unsupported local API request: {method} {path}")
 

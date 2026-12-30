@@ -1,6 +1,6 @@
 # Football Intelligence
 
-A local football research dashboard built with FastAPI, Streamlit, Polars, and SQLite. It discovers fixtures from FotMob, stores completed match results and any returned statistics, summarizes recent team form, and exposes an independent Poisson goal model.
+A local football research dashboard built with FastAPI, Streamlit, Polars, and SQLite. It discovers fixtures from ESPN or FotMob, stores completed match results and any returned statistics, summarizes recent team form, and exposes an independent Poisson goal model.
 
 ## Features
 
@@ -49,7 +49,7 @@ The Cloud service cannot reach a FastAPI server running only on your local compu
 
 ## Data and model limits
 
-FotMob's web endpoints are unofficial and may change. Fixture coverage means the leagues FotMob includes in its daily response, not a guarantee that every global competition is represented. A 401/403 is reported as unavailable; the client does not bypass controls. Current 2026 fixture retrieval was not verifiable from this execution environment, so confirm connectivity in your own deployment before relying on live data.
+ESPN's public scoreboard API is the default provider and does not require an API key. Coverage is limited to the configured leagues. Set `MATCH_PROVIDER=fotmob` to opt back into the FotMob provider, though FotMob may deny access depending on network and deployment restrictions. A 401/403 is reported as unavailable; neither client bypasses access controls. FotMob's endpoint is unofficial and may change.
 
 Statistics such as corners, cards, and first-half values are retained by source label in saved match details when FotMob provides them; the app does not infer missing values. The form summary currently computes goals, xG/xGA, BTTS, and over 2.5 rates. Friendlies are excluded based on the stored competition name. More precise competition-type filtering requires reliable source metadata.
 

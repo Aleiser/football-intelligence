@@ -9,6 +9,7 @@ A local football research dashboard built with FastAPI, Streamlit, Polars, and S
 - SQLite persistence for completed scores, xG, and source statistics. Existing database files are upgraded when the app starts.
 - Last 5 or last 10 non-friendly match form: goals for/against, xG/xGA, BTTS, and over 2.5 rates where source data exists.
 - Poisson scoreline, 1X2, over 2.5, and BTTS probabilities.
+- Future-fixture predictions from each team's ESPN last-five match history, with source-xG blending when saved match data provides it.
 - A provider protocol seam in `app/providers.py` for adding a permitted data source.
 - Bounded retries for transient FotMob responses and short in-memory response caching. Access denials are surfaced without retries or circumvention.
 

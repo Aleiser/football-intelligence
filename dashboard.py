@@ -8,10 +8,10 @@ from urllib.parse import unquote
 import requests
 import streamlit as st
 
-from app.analytics import predict, team_last_n
+from app.analytics import predict, predict_from_last_five, team_last_n
 from app.espn import ESPNClient, ESPNError
 from app.fotmob import FotMobClient, FotMobError
-from app.normalization import extract_fixtures, extract_match_statistics, extract_xg
+from app.normalization import extract_fixtures, extract_last_five, extract_match_statistics, extract_xg
 from app.storage import count_matches, get_match, list_matches, save_match
 
 API = os.getenv("FOOTBALL_API_URL", "").rstrip("/")
@@ -41,6 +41,7 @@ def api(method: str, path: str, **kwargs):
                     "match_id": match_id,
                     "xg": extract_xg(raw),
                     "statistics": extract_match_statistics(raw),
+                    "last_five": extract_last_five(raw),
                     "stored": get_match(str(match_id)),
                 }
             if method == "GET" and path == "/predict":
@@ -113,7 +114,72 @@ if fixtures:
             statistics = detail.get("statistics") or {}
             if statistics:
                 with st.expander("Available match statistics"):
-                    st.dataframe([{"Statistic": name, **values} for name, values in statistics.items()], use_container_width=True, hide_index=True)
+                    st.dataframe(
+                        [{"Statistic": name, **values} for name, values in statistics.items()],
+                        hide_index=True,
+                        alt="Available source match statistics",
+                    )
+        if not fixture.get("finished"):
+            st.subheader("Last 5 prediction")
+            st.caption("Uses source xG from saved matches when available. Otherwise, uses the teams' last-five goals as an explicit goals-based proxy.")
+            if st.button("Calculate from last 5", type="primary"):
+                try:
+                    future_detail = api("GET", f"/match/{fixture['match_id']}")
+                    last_five = future_detail.get("last_five") or {}
+                    home_team = fixture.get("home_team")
+                    away_team = fixture.get("away_team")
+                    home_games = last_five.get(home_team, [])
+                    away_games = last_five.get(away_team, [])
+
+                    saved = api("GET", "/matches", params={"limit": 1000}).get("matches", [])
+                    home_form = team_last_n(saved, home_team, 5)
+                    away_form = team_last_n(saved, away_team, 5)
+                    source_xg_available = (
+                        home_form["avg_xg"] is not None
+                        and home_form["avg_xga"] is not None
+                        and away_form["avg_xg"] is not None
+                        and away_form["avg_xga"] is not None
+                    )
+
+                    if source_xg_available:
+                        home_xg = (float(home_form["avg_xg"]) + float(away_form["avg_xga"])) / 2
+                        away_xg = (float(away_form["avg_xg"]) + float(home_form["avg_xga"])) / 2
+                        result = predict(home_xg, away_xg)
+                        model_label = "Saved source xG blend"
+                    else:
+                        if not home_games or not away_games:
+                            raise requests.RequestException(
+                                "ESPN did not return last-five match history for both teams."
+                            )
+                        result = predict_from_last_five(home_games, away_games)
+                        model_label = "Last-five goals proxy (ESPN)"
+
+                    a, b, c = st.columns(3)
+                    a.metric("Most likely score", result["most_likely_score"])
+                    b.metric("Over 2.5 goals", f'{result["over_2_5"]:.1%}')
+                    c.metric("Both teams score", f'{result["btts"]:.1%}')
+                    d, e, f = st.columns(3)
+                    d.metric("Home win", f'{result["home_win"]:.1%}')
+                    e.metric("Draw", f'{result["draw"]:.1%}')
+                    f.metric("Away win", f'{result["away_win"]:.1%}')
+                    st.caption(f"Model: {model_label}. Expected goals are recalculated from last-five team form.")
+
+                    if home_games:
+                        st.markdown(f"**{home_team} — last {len(home_games)}**")
+                        st.dataframe(
+                            home_games,
+                            hide_index=True,
+                            alt=f"Last five results for {home_team}",
+                        )
+                    if away_games:
+                        st.markdown(f"**{away_team} — last {len(away_games)}**")
+                        st.dataframe(
+                            away_games,
+                            hide_index=True,
+                            alt=f"Last five results for {away_team}",
+                        )
+                except (requests.RequestException, ValueError) as exc:
+                    st.error(f"Prediction unavailable: {exc}")
         if fixture.get("finished") and fixture.get("home_score") is not None and fixture.get("away_score") is not None:
             if st.button("Save completed match to research database"):
                 try:
@@ -164,7 +230,7 @@ try:
         y.metric("Goals scored / conceded", f'{form["avg_goals"]:.2f} / {form["avg_conceded"]:.2f}' if form["avg_goals"] is not None else "Unavailable")
         z.metric("xG / xGA", f'{form["avg_xg"]:.2f} / {form["avg_xga"]:.2f}' if form["avg_xg"] is not None and form["avg_xga"] is not None else "Unavailable")
         q.metric("BTTS / over 2.5", f'{form["btts_rate"]:.0%} / {form["over_2_5_rate"]:.0%}' if form["btts_rate"] is not None else "Unavailable")
-        st.dataframe(saved, use_container_width=True, hide_index=True)
+        st.dataframe(saved, hide_index=True, alt="Saved completed match data")
     else:
         st.info("No completed matches saved yet. Select a finished fixture and save it above; details and xG are optional.")
 except requests.RequestException as exc:

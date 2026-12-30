@@ -39,6 +39,32 @@ def team_last_n(matches: list[dict], team: str, n: int = 5) -> dict:
         "btts_rate": combined.select(btts).item(), "over_2_5_rate": combined.select(over).item()
     }
 
+
+def predict_from_last_five(home_games: list[dict], away_games: list[dict]) -> dict:
+    """Build a transparent goals-based baseline from live last-five records."""
+    home_games = home_games[:5]
+    away_games = away_games[:5]
+    if not home_games or not away_games:
+        raise ValueError("Both teams need at least one completed match in their last five.")
+    home_goals_for = sum(int(game["goals_for"]) for game in home_games) / len(home_games)
+    home_goals_against = sum(int(game["goals_against"]) for game in home_games) / len(home_games)
+    away_goals_for = sum(int(game["goals_for"]) for game in away_games) / len(away_games)
+    away_goals_against = sum(int(game["goals_against"]) for game in away_games) / len(away_games)
+
+    home_lambda = (home_goals_for + away_goals_against) / 2
+    away_lambda = (away_goals_for + home_goals_against) / 2
+    result = predict(home_lambda, away_lambda)
+    return {
+        **result,
+        "home_goals_for": round(home_goals_for, 2),
+        "home_goals_against": round(home_goals_against, 2),
+        "away_goals_for": round(away_goals_for, 2),
+        "away_goals_against": round(away_goals_against, 2),
+        "home_games": len(home_games),
+        "away_games": len(away_games),
+        "mode": "goals_proxy",
+    }
+
 def _poisson(lam: float, k: int) -> float:
     return math.exp(-lam) * (lam ** k) / math.factorial(k)
 

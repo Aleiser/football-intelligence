@@ -119,6 +119,46 @@ def extract_match_statistics(detail: dict) -> dict[str, Any]:
     walk(stats)
     return results
 
+
+def extract_last_five(detail: dict) -> dict[str, list[dict[str, Any]]]:
+    """Extract ESPN's last-five score history for both teams."""
+    result: dict[str, list[dict[str, Any]]] = {}
+    for block in detail.get("lastFiveGames") or []:
+        if not isinstance(block, dict):
+            continue
+        team = block.get("team") or {}
+        team_name = team.get("displayName") or team.get("name")
+        team_id = str(team.get("id") or "")
+        if not team_name:
+            continue
+        games: list[dict[str, Any]] = []
+        for event in block.get("events") or []:
+            if not isinstance(event, dict):
+                continue
+            home_id = str(event.get("homeTeamId") or "")
+            away_id = str(event.get("awayTeamId") or "")
+            try:
+                home_goals = int(str(event.get("homeTeamScore", "")).strip())
+                away_goals = int(str(event.get("awayTeamScore", "")).strip())
+            except (TypeError, ValueError):
+                continue
+            if team_id == home_id:
+                goals_for, goals_against = home_goals, away_goals
+            elif team_id == away_id:
+                goals_for, goals_against = away_goals, home_goals
+            else:
+                continue
+            games.append({
+                "date": str(event.get("gameDate") or ""),
+                "opponent": (event.get("opponent") or {}).get("displayName"),
+                "goals_for": goals_for,
+                "goals_against": goals_against,
+                "result": event.get("gameResult"),
+            })
+        games.sort(key=lambda game: game["date"], reverse=True)
+        result[team_name] = games[:5]
+    return result
+
 def _to_float(value):
     try:
         if isinstance(value, dict):

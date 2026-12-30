@@ -5,7 +5,7 @@ import os
 from app.espn import ESPNClient, ESPNError
 from app.fotmob import FotMobClient, FotMobError
 from app.providers import MatchDataProvider
-from app.normalization import extract_fixtures, extract_match_statistics, extract_xg
+from app.normalization import extract_fixtures, extract_last_five, extract_match_statistics, extract_xg
 from app.analytics import predict
 from app.storage import count_matches, get_match, list_matches, save_match
 
@@ -56,7 +56,8 @@ def match(match_id: int):
         raw = client.match_details(match_id)
         stored = get_match(str(match_id))
         return {"match_id": match_id, "xg": extract_xg(raw),
-                "statistics": extract_match_statistics(raw), "stored": stored}
+                "statistics": extract_match_statistics(raw),
+                "last_five": extract_last_five(raw), "stored": stored}
     except (FotMobError, ESPNError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 

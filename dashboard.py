@@ -146,6 +146,7 @@ if fixtures:
                         away_xg = (float(away_form["avg_xg"]) + float(home_form["avg_xga"])) / 2
                         result = predict(home_xg, away_xg)
                         model_label = "Saved source xG blend"
+                        xg_label = "Saved source xG"
                     else:
                         if not home_games or not away_games:
                             raise requests.RequestException(
@@ -153,6 +154,9 @@ if fixtures:
                             )
                         result = predict_from_last_five(home_games, away_games)
                         model_label = "Last-five goals proxy (ESPN)"
+                        xg_label = "Projected goals (goals-based proxy)"
+                        home_xg = float(result["expected_home_goals"])
+                        away_xg = float(result["expected_away_goals"])
 
                     a, b, c = st.columns(3)
                     a.metric("Most likely score", result["most_likely_score"])
@@ -162,7 +166,13 @@ if fixtures:
                     d.metric("Home win", f'{result["home_win"]:.1%}')
                     e.metric("Draw", f'{result["draw"]:.1%}')
                     f.metric("Away win", f'{result["away_win"]:.1%}')
+                    g, h, i, j = st.columns(4)
+                    g.metric("Home xG", f"{home_xg:.2f}")
+                    h.metric("Home xGA", f"{away_xg:.2f}")
+                    i.metric("Away xG", f"{away_xg:.2f}")
+                    j.metric("Away xGA", f"{home_xg:.2f}")
                     st.caption(f"Model: {model_label}. Expected goals are recalculated from last-five team form.")
+                    st.caption(f"{xg_label}. xGA is the opponent's projected attacking rate.")
 
                     if home_games:
                         st.markdown(f"**{home_team} — last {len(home_games)}**")
